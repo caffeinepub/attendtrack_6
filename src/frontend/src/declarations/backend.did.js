@@ -21,6 +21,8 @@ export const AttendanceInput = IDL.Record({
   'locationType' : IDL.Text,
   'geoLocation' : IDL.Text,
   'workLocation' : IDL.Text,
+  'expHour' : IDL.Text,
+  'actHour' : IDL.Text,
 });
 export const AttendanceRecord = IDL.Record({
   'id' : IDL.Nat,
@@ -36,6 +38,8 @@ export const AttendanceRecord = IDL.Record({
   'locationType' : IDL.Text,
   'geoLocation' : IDL.Text,
   'workLocation' : IDL.Text,
+  'expHour' : IDL.Text,
+  'actHour' : IDL.Text,
 });
 export const Employee = IDL.Record({
   'name' : IDL.Text,
@@ -107,6 +111,8 @@ export const idlFactory = ({ IDL }) => {
     'locationType' : IDL.Text,
     'geoLocation' : IDL.Text,
     'workLocation' : IDL.Text,
+    'expHour' : IDL.Text,
+    'actHour' : IDL.Text,
   });
   const AttendanceRecord = IDL.Record({
     'id' : IDL.Nat,
@@ -122,6 +128,8 @@ export const idlFactory = ({ IDL }) => {
     'locationType' : IDL.Text,
     'geoLocation' : IDL.Text,
     'workLocation' : IDL.Text,
+    'expHour' : IDL.Text,
+    'actHour' : IDL.Text,
   });
   const Employee = IDL.Record({
     'name' : IDL.Text,
