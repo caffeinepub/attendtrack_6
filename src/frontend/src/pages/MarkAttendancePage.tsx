@@ -85,8 +85,8 @@ function minsToHHMM(mins: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-/** Calculate ACT hour from shiftStart/shiftEnd strings ("HH:MM") */
-function calcActHour(shiftStart?: string, shiftEnd?: string): string {
+/** Calculate EXP hour from shiftStart/shiftEnd strings ("HH:MM") */
+function calcExpHour(shiftStart?: string, shiftEnd?: string): string {
   if (!shiftStart || !shiftEnd) return "-";
   const [sh, sm] = shiftStart.split(":").map(Number);
   const [eh, em] = shiftEnd.split(":").map(Number);
@@ -264,6 +264,25 @@ export default function MarkAttendancePage({ session }: Props) {
       const entryTimestamp = lt === "entry" ? ts : 0n;
       const exitTimestamp = lt === "exit" ? ts : 0n;
 
+      // Calculate expHour and actHour for exit records; default to "-" otherwise
+      let expHour = "-";
+      let actHour = "-";
+      if (lt === "exit") {
+        expHour = calcExpHour(employee?.shiftStart, employee?.shiftEnd);
+        const entryRecord = todayRecords.find(
+          (r) => r.logType === "Entry" || r.logType === "entry",
+        );
+        if (entryRecord && entryRecord.entryTimestamp > 0n) {
+          const diffMs = Number(ts - entryRecord.entryTimestamp);
+          if (diffMs > 0) {
+            const mins = Math.floor(diffMs / 60000);
+            const h = Math.floor(mins / 60);
+            const m = mins % 60;
+            actHour = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+          }
+        }
+      }
+
       const input = {
         locationLat: finalLat,
         locationLng: finalLng,
@@ -277,6 +296,8 @@ export default function MarkAttendancePage({ session }: Props) {
         locationType: isWeekOff ? "" : locationType,
         geoLocation,
         workLocation,
+        expHour,
+        actHour,
       };
 
       await addAttendance.mutateAsync(input);
@@ -288,26 +309,6 @@ export default function MarkAttendancePage({ session }: Props) {
       setLocationType("In Showroom");
 
       if (appsScriptUrl) {
-        // Calculate EXP Hour and ACT Hour for exit records
-        let expHour = "-";
-        let actHour = "-";
-        if (lt === "exit") {
-          expHour = calcActHour(employee?.shiftStart, employee?.shiftEnd);
-          // Find today's entry record to compute worked hours
-          const entryRecord = todayRecords.find(
-            (r) => r.logType === "Entry" || r.logType === "entry",
-          );
-          if (entryRecord && entryRecord.entryTimestamp > 0n) {
-            const diffMs = Number(ts - entryRecord.entryTimestamp);
-            if (diffMs > 0) {
-              const mins = Math.floor(diffMs / 60000);
-              const h = Math.floor(mins / 60);
-              const m = mins % 60;
-              actHour = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-            }
-          }
-        }
-
         fetch(appsScriptUrl, {
           method: "POST",
           mode: "no-cors" as RequestMode,
