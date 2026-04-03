@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("/assets/fonts/BricolageGrotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("/assets/fonts/PlusJakartaSans.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@layer base {
+  :root {
+    --radius: 0.75rem;
+
+    /* Navy blue palette */
+    --background: 0.97 0.006 240;
+    --foreground: 0.15 0.03 255;
+
+    --card: 1 0 0;
+    --card-foreground: 0.15 0.03 255;
+    --popover: 1 0 0;
+    --popover-foreground: 0.15 0.03 255;
+
+    /* Primary: navy blue */
+    --primary: 0.32 0.12 255;
+    --primary-foreground: 0.99 0 0;
+
+    /* Secondary: soft blue tint */
+    --secondary: 0.93 0.03 240;
+    --secondary-foreground: 0.3 0.12 240;
+
+    --muted: 0.95 0.012 240;
+    --muted-foreground: 0.5 0.04 255;
+
+    --accent: 0.91 0.05 240;
+    --accent-foreground: 0.25 0.12 240;
+
+    --destructive: 0.57 0.24 27;
+    --destructive-foreground: 0.99 0 0;
+
+    --border: 0.9 0.018 240;
+    --input: 0.9 0.018 240;
+    --ring: 0.32 0.12 255;
+
+    /* Navy sidebar/header exact color */
+    --navy: 0.26 0.1 255;
+
+    /* Charts */
+    --chart-1: 0.32 0.12 255;
+    --chart-2: 0.6 0.18 170;
+    --chart-3: 0.65 0.2 70;
+    --chart-4: 0.55 0.22 300;
+    --chart-5: 0.7 0.18 45;
+
+    /* Sidebar */
+    --sidebar: 0.18 0.07 264;
+    --sidebar-foreground: 0.93 0.02 240;
+    --sidebar-primary: 0.65 0.2 240;
+    --sidebar-primary-foreground: 0.99 0 0;
+    --sidebar-accent: 0.26 0.08 264;
+    --sidebar-accent-foreground: 0.9 0.02 240;
+    --sidebar-border: 0.26 0.08 264;
+    --sidebar-ring: 0.65 0.2 240;
+
+    /* Semantic */
+    --success: 0.55 0.17 150;
+    --success-foreground: 0.99 0 0;
+    --warning: 0.7 0.18 60;
+    --warning-foreground: 0.15 0 0;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-body;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
