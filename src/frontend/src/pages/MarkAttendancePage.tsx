@@ -288,11 +288,11 @@ export default function MarkAttendancePage({ session }: Props) {
       setLocationType("In Showroom");
 
       if (appsScriptUrl) {
-        // Calculate ACT Hour and Worked Hour for exit records
+        // Calculate EXP Hour and ACT Hour for exit records
+        let expHour = "-";
         let actHour = "-";
-        let workedHour = "-";
         if (lt === "exit") {
-          actHour = calcActHour(employee?.shiftStart, employee?.shiftEnd);
+          expHour = calcActHour(employee?.shiftStart, employee?.shiftEnd);
           // Find today's entry record to compute worked hours
           const entryRecord = todayRecords.find(
             (r) => r.logType === "Entry" || r.logType === "entry",
@@ -303,7 +303,7 @@ export default function MarkAttendancePage({ session }: Props) {
               const mins = Math.floor(diffMs / 60000);
               const h = Math.floor(mins / 60);
               const m = mins % 60;
-              workedHour = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+              actHour = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
             }
           }
         }
@@ -322,8 +322,8 @@ export default function MarkAttendancePage({ session }: Props) {
             exitTimestamp: fmtTsStr(exitTimestamp),
             workLocation,
             geoLocation,
+            expHour,
             actHour,
-            workedHour,
           }),
         }).catch(() => {});
       }

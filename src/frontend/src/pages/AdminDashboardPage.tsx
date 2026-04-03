@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -47,11 +46,16 @@ import { useMemo, useState } from "react";
 import type { AttendanceRecord } from "../backend";
 import {
   useAllAttendance,
-  useAllEmployees,
   useDeleteAttendance,
   useUpdateAttendanceRecord,
 } from "../hooks/useQueries";
 import { exportToCSV, formatTimestamp, todayDateString } from "../types";
+
+// Extend backend type to include new fields that may not yet be in the generated types
+type AttendanceRecordExt = AttendanceRecord & {
+  expHour?: string;
+  actHour?: string;
+};
 
 const STATUS_COLORS: Record<string, string> = {
   "On Time": "bg-success/15 text-success",
@@ -101,31 +105,6 @@ function datetimeLocalToTs(val: string): bigint {
   return BigInt(new Date(val).getTime());
 }
 
-/** Format minutes to HH:MM */
-function minsToHHMM(mins: number): string {
-  if (mins <= 0) return "-";
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-
-/** Calculate worked hours from entry/exit timestamps (bigint ms) */
-function calcWorkedHour(entryTs: bigint, exitTs: bigint): string {
-  if (exitTs === 0n || entryTs === 0n) return "-";
-  const diffMs = Number(exitTs - entryTs);
-  if (diffMs <= 0) return "-";
-  return minsToHHMM(Math.floor(diffMs / 60000));
-}
-
-/** Calculate ACT hour from shiftStart/shiftEnd strings ("HH:MM") */
-function calcActHour(shiftStart?: string, shiftEnd?: string): string {
-  if (!shiftStart || !shiftEnd) return "-";
-  const [sh, sm] = shiftStart.split(":").map(Number);
-  const [eh, em] = shiftEnd.split(":").map(Number);
-  const diff = eh * 60 + em - (sh * 60 + sm);
-  return minsToHHMM(diff);
-}
-
 interface EditForm {
   name: string;
   mobile: string;
@@ -138,7 +117,7 @@ interface EditForm {
   geoLocation: string;
 }
 
-function recordToForm(r: AttendanceRecord): EditForm {
+function recordToForm(r: AttendanceRecordExt): EditForm {
   return {
     name: r.name,
     mobile: r.mobile,
@@ -154,28 +133,24 @@ function recordToForm(r: AttendanceRecord): EditForm {
 
 export default function AdminDashboardPage() {
   const {
-    data: allRecords = [],
+    data: rawRecords = [],
     isLoading,
     refetch,
     isFetching,
   } = useAllAttendance();
-  const { data: employees = [] } = useAllEmployees();
+  const allRecords = rawRecords as AttendanceRecordExt[];
   const [filterDate, setFilterDate] = useState(todayDateString());
 
-  // Build mobile -> employee map for shift lookup
-  const empMap = useMemo(
-    () => new Map(employees.map((e) => [e.mobile, e])),
-    [employees],
-  );
-
   // Delete dialog state
-  const [deleteTarget, setDeleteTarget] = useState<AttendanceRecord | null>(
+  const [deleteTarget, setDeleteTarget] = useState<AttendanceRecordExt | null>(
     null,
   );
   const deleteMutation = useDeleteAttendance();
 
   // Edit dialog state
-  const [editTarget, setEditTarget] = useState<AttendanceRecord | null>(null);
+  const [editTarget, setEditTarget] = useState<AttendanceRecordExt | null>(
+    null,
+  );
   const [editForm, setEditForm] = useState<EditForm | null>(null);
   const updateMutation = useUpdateAttendanceRecord();
 
@@ -203,31 +178,27 @@ export default function AdminDashboardPage() {
       "Work Location",
       "Geo Location",
       "Location Type",
+      "EXP Hour",
       "ACT Hour",
-      "Worked Hour",
     ];
-    const rows = filtered.map((r) => {
-      const isExit = r.logType === "Exit" || r.logType === "exit";
-      const emp = empMap.get(r.mobile);
-      return [
-        r.name,
-        r.mobile,
-        r.date,
-        r.logType,
-        r.status,
-        formatTimestamp(r.entryTimestamp),
-        formatTimestamp(r.exitTimestamp),
-        r.workLocation,
-        r.geoLocation,
-        r.locationType,
-        isExit ? calcActHour(emp?.shiftStart, emp?.shiftEnd) : "-",
-        isExit ? calcWorkedHour(r.entryTimestamp, r.exitTimestamp) : "-",
-      ];
-    });
+    const rows = filtered.map((r) => [
+      r.name,
+      r.mobile,
+      r.date,
+      r.logType,
+      r.status,
+      formatTimestamp(r.entryTimestamp),
+      formatTimestamp(r.exitTimestamp),
+      r.workLocation,
+      r.geoLocation,
+      r.locationType,
+      r.expHour || "-",
+      r.actHour || "-",
+    ]);
     exportToCSV(`attendance-${filterDate || "all"}.csv`, headers, rows);
   }
 
-  function openEdit(r: AttendanceRecord) {
+  function openEdit(r: AttendanceRecordExt) {
     setEditTarget(r);
     setEditForm(recordToForm(r));
   }
@@ -324,7 +295,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-card rounded-2xl border border-border shadow-card overflow-hidden">
+      <div className="bg-card rounded-2xl border border-border shadow-card">
         <div className="px-4 pt-4 pb-3 border-b border-border">
           <h2 className="text-sm font-semibold text-foreground">
             Attendance Records
@@ -350,140 +321,123 @@ export default function AdminDashboardPage() {
             </p>
           </div>
         ) : (
-          <ScrollArea className="max-h-[520px]">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/40 hover:bg-muted/40">
-                    <TableHead className="text-xs font-semibold">
-                      Name
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Mobile
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Date
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Type
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Status
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Entry
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Exit
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Location
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">Geo</TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      ACT Hr
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Worked Hr
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold text-center">
-                      Actions
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filtered.map((r, idx) => {
-                    const isExit = r.logType === "Exit" || r.logType === "exit";
-                    const emp = empMap.get(r.mobile);
-                    const actHour = isExit
-                      ? calcActHour(emp?.shiftStart, emp?.shiftEnd)
-                      : "-";
-                    const workedHour = isExit
-                      ? calcWorkedHour(r.entryTimestamp, r.exitTimestamp)
-                      : "-";
-                    return (
-                      <TableRow
-                        key={String(r.id)}
-                        data-ocid={`admin-dashboard.item.${idx + 1}`}
-                        className="hover:bg-muted/20 transition-colors"
-                      >
-                        <TableCell className="text-xs font-semibold py-2.5">
-                          {r.name}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {r.mobile}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {r.date}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5">
-                          <span
-                            className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                              !isExit
-                                ? "bg-primary/12 text-primary"
-                                : "bg-muted text-muted-foreground"
-                            }`}
-                          >
-                            {isExit ? "OUT" : "IN"}
-                          </span>
-                        </TableCell>
-                        <TableCell className="py-2.5">
-                          <StatusPill status={r.status} />
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {formatTimestamp(r.entryTimestamp)}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {formatTimestamp(r.exitTimestamp)}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5">
-                          <span className="px-2 py-0.5 bg-muted rounded-full text-[10px] text-muted-foreground font-medium">
-                            {r.workLocation || "-"}
-                          </span>
-                        </TableCell>
-                        <TableCell
-                          className="text-xs py-2.5 max-w-[100px] truncate text-muted-foreground"
-                          title={r.geoLocation}
+          <div className="max-h-[520px] overflow-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableHead className="text-xs font-semibold">Name</TableHead>
+                  <TableHead className="text-xs font-semibold">
+                    Mobile
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold">Date</TableHead>
+                  <TableHead className="text-xs font-semibold">Type</TableHead>
+                  <TableHead className="text-xs font-semibold">
+                    Status
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold">Entry</TableHead>
+                  <TableHead className="text-xs font-semibold">Exit</TableHead>
+                  <TableHead className="text-xs font-semibold">
+                    Location
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold">Geo</TableHead>
+                  <TableHead className="text-xs font-semibold">
+                    EXP Hr
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold">
+                    ACT Hr
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold text-center">
+                    Actions
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((r, idx) => {
+                  const isExit = r.logType === "Exit" || r.logType === "exit";
+                  const expHour = r.expHour || "-";
+                  const actHour = r.actHour || "-";
+                  return (
+                    <TableRow
+                      key={String(r.id)}
+                      data-ocid={`admin-dashboard.item.${idx + 1}`}
+                      className="hover:bg-muted/20 transition-colors"
+                    >
+                      <TableCell className="text-xs font-semibold py-2.5">
+                        {r.name}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {r.mobile}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {r.date}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            !isExit
+                              ? "bg-primary/12 text-primary"
+                              : "bg-muted text-muted-foreground"
+                          }`}
                         >
-                          {r.geoLocation || "-"}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {actHour}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {workedHour}
-                        </TableCell>
-                        <TableCell className="py-2.5">
-                          <div className="flex items-center justify-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 w-7 p-0 text-primary hover:text-primary hover:bg-primary/10 rounded-lg"
-                              onClick={() => openEdit(r)}
-                              data-ocid={`admin-dashboard.edit_button.${idx + 1}`}
-                              title="Edit record"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 w-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10 rounded-lg"
-                              onClick={() => setDeleteTarget(r)}
-                              data-ocid={`admin-dashboard.delete_button.${idx + 1}`}
-                              title="Delete record"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          </ScrollArea>
+                          {isExit ? "OUT" : "IN"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="py-2.5">
+                        <StatusPill status={r.status} />
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {formatTimestamp(r.entryTimestamp)}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {formatTimestamp(r.exitTimestamp)}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5">
+                        <span className="px-2 py-0.5 bg-muted rounded-full text-[10px] text-muted-foreground font-medium">
+                          {r.workLocation || "-"}
+                        </span>
+                      </TableCell>
+                      <TableCell
+                        className="text-xs py-2.5 max-w-[100px] truncate text-muted-foreground"
+                        title={r.geoLocation}
+                      >
+                        {r.geoLocation || "-"}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {expHour}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {actHour}
+                      </TableCell>
+                      <TableCell className="py-2.5">
+                        <div className="flex items-center justify-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-primary hover:text-primary hover:bg-primary/10 rounded-lg"
+                            onClick={() => openEdit(r)}
+                            data-ocid={`admin-dashboard.edit_button.${idx + 1}`}
+                            title="Edit record"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10 rounded-lg"
+                            onClick={() => setDeleteTarget(r)}
+                            data-ocid={`admin-dashboard.delete_button.${idx + 1}`}
+                            title="Delete record"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
         )}
       </div>
 

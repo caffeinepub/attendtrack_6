@@ -27,6 +27,8 @@ export interface AttendanceRecord {
     locationType: string;
     geoLocation: string;
     workLocation: string;
+    expHour: string;
+    actHour: string;
 }
 export interface OfficeLocation {
     lat: number;
@@ -45,6 +47,8 @@ export interface AttendanceInput {
     locationType: string;
     geoLocation: string;
     workLocation: string;
+    expHour: string;
+    actHour: string;
 }
 export interface backendInterface {
     addAttendance(input: AttendanceInput): Promise<bigint>;

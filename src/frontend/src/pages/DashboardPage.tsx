@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -19,8 +18,15 @@ import {
   Users,
 } from "lucide-react";
 
-import { useAllEmployees, useTodayAttendance } from "../hooks/useQueries";
+import type { AttendanceRecord } from "../backend";
+import { useTodayAttendance } from "../hooks/useQueries";
 import { formatTimestamp, todayDateString } from "../types";
+
+// Extend backend type to include new fields that may not yet be in the generated types
+type AttendanceRecordExt = AttendanceRecord & {
+  expHour?: string;
+  actHour?: string;
+};
 
 const STATUS_COLORS: Record<string, string> = {
   "On Time": "bg-success/15 text-success",
@@ -45,46 +51,16 @@ function StatusPill({ status }: { status: string }) {
   );
 }
 
-/** Format minutes to HH:MM */
-function minsToHHMM(mins: number): string {
-  if (mins <= 0) return "-";
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-
-/** Calculate worked hours from entry/exit timestamps (bigint ms) */
-function calcWorkedHour(entryTs: bigint, exitTs: bigint): string {
-  if (exitTs === 0n || entryTs === 0n) return "-";
-  const diffMs = Number(exitTs - entryTs);
-  if (diffMs <= 0) return "-";
-  return minsToHHMM(Math.floor(diffMs / 60000));
-}
-
-/** Calculate ACT hour from shiftStart/shiftEnd strings ("HH:MM") */
-function calcActHour(shiftStart?: string, shiftEnd?: string): string {
-  if (!shiftStart || !shiftEnd) return "-";
-  const [sh, sm] = shiftStart.split(":").map(Number);
-  const [eh, em] = shiftEnd.split(":").map(Number);
-  const startMins = sh * 60 + sm;
-  const endMins = eh * 60 + em;
-  const diff = endMins - startMins;
-  return minsToHHMM(diff);
-}
-
 export default function DashboardPage() {
   const today = todayDateString();
   const {
-    data: records = [],
+    data: rawRecords = [],
     isLoading,
     refetch,
     isFetching,
   } = useTodayAttendance(today);
 
-  const { data: employees = [] } = useAllEmployees();
-
-  // Build mobile -> employee map for shift lookup
-  const empMap = new Map(employees.map((e) => [e.mobile, e]));
+  const records = rawRecords as AttendanceRecordExt[];
 
   const entryCount = records.filter(
     (r) => r.logType === "Entry" || r.logType === "entry",
@@ -187,7 +163,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Records table */}
-      <div className="bg-card rounded-2xl border border-border shadow-card overflow-hidden">
+      <div className="bg-card rounded-2xl border border-border shadow-card">
         <div className="px-4 pt-4 pb-3 border-b border-border">
           <h2 className="text-sm font-semibold text-foreground">
             Today's Records
@@ -213,94 +189,79 @@ export default function DashboardPage() {
             </p>
           </div>
         ) : (
-          <ScrollArea className="max-h-[440px]">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/40 hover:bg-muted/40">
-                    <TableHead className="text-xs font-semibold">
-                      Name
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Type
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Status
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Entry
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Exit
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Work Location
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      ACT Hr
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold">
-                      Worked Hr
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {records.map((r, idx) => {
-                    const isExit = r.logType === "Exit" || r.logType === "exit";
-                    const emp = empMap.get(r.mobile);
-                    const actHour = isExit
-                      ? calcActHour(emp?.shiftStart, emp?.shiftEnd)
-                      : "-";
-                    const workedHour = isExit
-                      ? calcWorkedHour(r.entryTimestamp, r.exitTimestamp)
-                      : "-";
-                    return (
-                      <TableRow
-                        key={String(r.id)}
-                        data-ocid={`dashboard.item.${idx + 1}`}
-                        className="hover:bg-muted/20 transition-colors"
-                      >
-                        <TableCell className="text-xs font-semibold py-2.5">
-                          {r.name}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                              !isExit
-                                ? "bg-primary/12 text-primary"
-                                : "bg-muted text-muted-foreground"
-                            }`}
-                          >
-                            {isExit ? "OUT" : "IN"}
-                          </span>
-                        </TableCell>
-                        <TableCell className="py-2.5">
-                          <StatusPill status={r.status} />
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {formatTimestamp(r.entryTimestamp)}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {formatTimestamp(r.exitTimestamp)}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5">
-                          <span className="px-2 py-0.5 bg-muted rounded-full text-[10px] text-muted-foreground font-medium">
-                            {r.workLocation || "-"}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {actHour}
-                        </TableCell>
-                        <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
-                          {workedHour}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          </ScrollArea>
+          <div className="max-h-[440px] overflow-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableHead className="text-xs font-semibold">Name</TableHead>
+                  <TableHead className="text-xs font-semibold">Type</TableHead>
+                  <TableHead className="text-xs font-semibold">
+                    Status
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold">Entry</TableHead>
+                  <TableHead className="text-xs font-semibold">Exit</TableHead>
+                  <TableHead className="text-xs font-semibold">
+                    Work Location
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold">
+                    EXP Hr
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold">
+                    ACT Hr
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {records.map((r, idx) => {
+                  const isExit = r.logType === "Exit" || r.logType === "exit";
+                  const expHour = r.expHour || "-";
+                  const actHour = r.actHour || "-";
+                  return (
+                    <TableRow
+                      key={String(r.id)}
+                      data-ocid={`dashboard.item.${idx + 1}`}
+                      className="hover:bg-muted/20 transition-colors"
+                    >
+                      <TableCell className="text-xs font-semibold py-2.5">
+                        {r.name}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            !isExit
+                              ? "bg-primary/12 text-primary"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {isExit ? "OUT" : "IN"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="py-2.5">
+                        <StatusPill status={r.status} />
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {formatTimestamp(r.entryTimestamp)}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {formatTimestamp(r.exitTimestamp)}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5">
+                        <span className="px-2 py-0.5 bg-muted rounded-full text-[10px] text-muted-foreground font-medium">
+                          {r.workLocation || "-"}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {expHour}
+                      </TableCell>
+                      <TableCell className="text-xs py-2.5 font-mono text-muted-foreground">
+                        {actHour}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
         )}
       </div>
     </div>
