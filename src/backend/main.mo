@@ -1,4 +1,5 @@
 // AttendTrack - Attendance Management Backend
+// Stable vars from previous versions are retained for compatibility and drained via migration.
 import Array "mo:base/Array";
 import Int "mo:base/Int";
 import Float "mo:base/Float";
@@ -16,8 +17,8 @@ actor {
     shiftEnd : Text;
   };
 
-  // V1 shape kept ONLY so Motoko can deserialize old on-chain stable data.
-  // Must never be removed until every deployment has migrated past it.
+  // Legacy V1 shape -- retained so Motoko can deserialize old on-chain stable data.
+  // Never written to after migration.
   type AttendanceRecordV1 = {
     id : Nat;
     name : Text;
@@ -75,9 +76,6 @@ actor {
   };
 
   // ── Stable state ─────────────────────────────────────────────────────────
-  // RULE: never use [var T] stable arrays – they cause upgrade traps.
-  // Old mutable vars are kept with their original types so Motoko can read
-  // the on-chain memory; migration clears them into the new immutable vars.
 
   stable var nextId : Nat = 0;
   stable var officeLocation : OfficeLocation = { lat = 0.0; lng = 0.0 };
@@ -85,23 +83,23 @@ actor {
   stable var appsScriptUrl : Text = "";
   stable var adminPin : Text = "0000";
 
-  // Legacy mutable vars – kept to satisfy the Motoko compatibility checker.
-  // They are drained in postupgrade and must not be written to again.
-  stable var stableEmployees   : [var Employee]            = [var];
-  stable var stableAttendance  : [var AttendanceRecordV1]  = [var];
-  stable var stableAttendanceV2: [var AttendanceRecord]    = [var];
+  // Legacy mutable stable vars -- MUST remain declared so the Motoko compatibility
+  // checker can match them against old on-chain state. Drained in postupgrade.
+  stable var stableEmployees    : [var Employee]           = [var];
+  stable var stableAttendance   : [var AttendanceRecordV1] = [var];
+  stable var stableAttendanceV2 : [var AttendanceRecord]   = [var];
 
-  // Canonical immutable stable storage (new).
-  stable var empData  : [Employee]        = [];
-  stable var attData  : [AttendanceRecord] = [];
+  // Canonical immutable stable storage.
+  stable var empData : [Employee]         = [];
+  stable var attData : [AttendanceRecord] = [];
 
   // ── Working state ────────────────────────────────────────────────────────
-  var employees  : [Employee]        = [];
+  var employees  : [Employee]         = [];
   var attendance : [AttendanceRecord] = [];
 
-  // ── Migration helpers ────────────────────────────────────────────────────
+  // ── Migration helper ──────────────────────────────────────────────────────
 
-  func v1ToV2(r : AttendanceRecordV1) : AttendanceRecord = {
+  func v1ToFull(r : AttendanceRecordV1) : AttendanceRecord = {
     id             = r.id;
     name           = r.name;
     mobile         = r.mobile;
@@ -122,10 +120,10 @@ actor {
   // ── Upgrade hooks ────────────────────────────────────────────────────────
 
   system func preupgrade() {
-    // Persist working state into canonical stable vars.
+    // Persist working state into canonical immutable stable vars.
     empData := employees;
     attData := attendance;
-    // Clear legacy vars so they don't waste memory.
+    // Drain legacy vars so they don't hold stale data going forward.
     stableEmployees    := [var];
     stableAttendance   := [var];
     stableAttendanceV2 := [var];
@@ -147,7 +145,7 @@ actor {
       stableAttendanceV2 := [var];
     } else if (stableAttendance.size() > 0) {
       let buf = Buffer.Buffer<AttendanceRecord>(stableAttendance.size());
-      for (r in stableAttendance.vals()) { buf.add(v1ToV2(r)) };
+      for (r in stableAttendance.vals()) { buf.add(v1ToFull(r)) };
       attendance := Buffer.toArray(buf);
       stableAttendance := [var];
     };
