@@ -23,8 +23,6 @@ export interface AttendanceInput {
   'locationType' : string,
   'geoLocation' : string,
   'workLocation' : string,
-  'expHour' : string,
-  'actHour' : string,
 }
 export interface AttendanceRecord {
   'id' : bigint,
@@ -40,8 +38,6 @@ export interface AttendanceRecord {
   'locationType' : string,
   'geoLocation' : string,
   'workLocation' : string,
-  'expHour' : string,
-  'actHour' : string,
 }
 export interface Employee {
   'name' : string,

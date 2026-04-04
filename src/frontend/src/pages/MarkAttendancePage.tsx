@@ -158,33 +158,36 @@ export default function MarkAttendancePage({ session }: Props) {
         )
       : null;
 
+  /** Compute entry status using 33% shift threshold for HD */
   function getEntryStatus(): string {
     const [sh, sm] = effectiveShiftStart.split(":").map(Number);
     const [eh, em] = effectiveShiftEnd.split(":").map(Number);
-    const mins = now.getHours() * 60 + now.getMinutes();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
     const shiftStartMins = sh * 60 + sm;
     const shiftDuration = eh * 60 + em - shiftStartMins;
-    const threshold33 = shiftStartMins + Math.round(shiftDuration * 0.33);
-    if (mins <= shiftStartMins) return "Present - OT";
-    if (mins > threshold33) return "Present - HD";
-    return "Present - LA";
+    const hdThreshold = shiftStartMins + Math.floor(shiftDuration * 0.33);
+    if (nowMins > hdThreshold) return "Present - HD";
+    if (nowMins > shiftStartMins) return "Present - LA";
+    return "Present - OT";
   }
 
+  /** Compute exit status using 66% shift threshold for HD; HD on entry takes priority */
   function getExitStatus(): string {
     const [sh, sm] = effectiveShiftStart.split(":").map(Number);
     const [eh, em] = effectiveShiftEnd.split(":").map(Number);
-    const mins = now.getHours() * 60 + now.getMinutes();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
     const shiftStartMins = sh * 60 + sm;
     const shiftEndMins = eh * 60 + em;
     const shiftDuration = shiftEndMins - shiftStartMins;
-    const threshold66 = shiftStartMins + Math.round(shiftDuration * 0.66);
-    // Check entry status -- if entry was HD, preserve HD
+    const edThreshold = shiftStartMins + Math.floor(shiftDuration * 0.66);
+    // Check if entry was already marked as HD today -- HD takes priority
     const entryRecord = todayRecords.find(
       (r) => r.logType === "Entry" || r.logType === "entry",
     );
-    if (entryRecord?.status === "Present - HD") return "Present - HD";
-    if (mins < threshold66) return "Present - HD";
-    if (mins < shiftEndMins) return "Present - ED";
+    if (entryRecord && entryRecord.status === "Present - HD")
+      return "Present - HD";
+    if (nowMins < edThreshold) return "Present - HD";
+    if (nowMins < shiftEndMins) return "Present - ED";
     return "Present - OT";
   }
 
