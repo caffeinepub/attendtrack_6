@@ -20,7 +20,12 @@ export function useEmployeeByMobile(mobile: string) {
     queryKey: ["employee", mobile],
     queryFn: async () => {
       if (!actor || !mobile) return null;
-      return actor.getEmployeeByMobile(mobile);
+      const result = await actor.getEmployeeByMobile(mobile);
+      // ICP Candid optional ?Employee is returned as [Employee] | [] in JS,
+      // even though backend.d.ts declares it as Employee | null.
+      // Unwrap the array format to get the actual Employee object.
+      if (Array.isArray(result)) return (result as any[])[0] ?? null;
+      return result;
     },
     enabled: !!actor && !isFetching && !!mobile,
   });

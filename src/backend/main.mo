@@ -1,4 +1,6 @@
 // AttendTrack - Attendance Management Backend
+// IMPORTANT: Only immutable stable arrays ([T]) are used for new data.
+// Legacy mutable stable vars are retained for compatibility but drained on postupgrade.
 import Array "mo:base/Array";
 import Int "mo:base/Int";
 import Float "mo:base/Float";
@@ -16,7 +18,8 @@ actor {
     shiftEnd : Text;
   };
 
-  // Old record shape (no expHour/actHour) — used only to deserialize legacy stable data
+  // Legacy V1 shape -- kept ONLY so Motoko can deserialize old on-chain stable data.
+  // Never written to after migration.
   type AttendanceRecordV1 = {
     id : Nat;
     name : Text;
@@ -74,8 +77,6 @@ actor {
   };
 
   // ── Stable state ─────────────────────────────────────────────────────────
-  // Keep [var T] to stay wire-compatible with the previously deployed schema.
-  // We use preupgrade/postupgrade to migrate data.
 
   stable var nextId : Nat = 0;
   stable var officeLocation : OfficeLocation = { lat = 0.0; lng = 0.0 };
@@ -83,72 +84,78 @@ actor {
   stable var appsScriptUrl : Text = "";
   stable var adminPin : Text = "0000";
 
-  // Legacy stable vars — kept as [var AttendanceRecordV1] so Motoko can
-  // deserialize the on-chain data that was stored without expHour/actHour.
-  stable var stableEmployees : [var Employee] = [var];
-  stable var stableAttendance : [var AttendanceRecordV1] = [var];
+  // Legacy mutable vars -- MUST remain declared so Motoko compatibility checker
+  // can match them against old on-chain state. They are drained in postupgrade
+  // and must never be written to again after that.
+  stable var stableEmployees   : [var Employee]           = [var];
+  stable var stableAttendance  : [var AttendanceRecordV1] = [var];
+  stable var stableAttendanceV2: [var AttendanceRecord]   = [var];
 
-  // Live working array (new schema, with expHour/actHour)
-  var employees : [Employee] = [];
+  // Canonical immutable stable storage.
+  stable var empData : [Employee]         = [];
+  stable var attData : [AttendanceRecord] = [];
+
+  // ── Working state ────────────────────────────────────────────────────────
+  var employees  : [Employee]         = [];
   var attendance : [AttendanceRecord] = [];
 
-  // ── Migration hooks ──────────────────────────────────────────────────────
+  // ── Migration helper ─────────────────────────────────────────────────────
 
-  system func preupgrade() {
-    // Freeze working arrays back into stable vars (V1 shape for attendance,
-    // preserving existing expHour/actHour as empty strings so the old type fits).
-    stableEmployees := Array.thaw<Employee>(employees);
-    // We cannot store new AttendanceRecord into [var AttendanceRecordV1],
-    // so we persist via a separate stable var defined below.
+  func v1ToFull(r : AttendanceRecordV1) : AttendanceRecord = {
+    id             = r.id;
+    name           = r.name;
+    mobile         = r.mobile;
+    date           = r.date;
+    logType        = r.logType;
+    status         = r.status;
+    entryTimestamp = r.entryTimestamp;
+    exitTimestamp  = r.exitTimestamp;
+    locationLat    = r.locationLat;
+    locationLng    = r.locationLng;
+    locationType   = r.locationType;
+    workLocation   = r.workLocation;
+    geoLocation    = r.geoLocation;
+    expHour        = "-";
+    actHour        = "-";
   };
 
-  // Separate stable var for the migrated (new-schema) attendance data.
-  // After the first upgrade this will hold all records with expHour/actHour.
-  stable var stableAttendanceV2 : [var AttendanceRecord] = [var];
+  // ── Upgrade hooks ────────────────────────────────────────────────────────
+
+  system func preupgrade() {
+    // Persist working state into canonical immutable stable vars.
+    empData := employees;
+    attData := attendance;
+    // Drain legacy vars so they don't hold stale data.
+    stableEmployees    := [var];
+    stableAttendance   := [var];
+    stableAttendanceV2 := [var];
+  };
 
   system func postupgrade() {
-    // Restore employees
-    employees := Array.freeze<Employee>(stableEmployees);
-
-    // If V2 already has data, prefer it; otherwise migrate from V1
-    if (stableAttendanceV2.size() > 0) {
-      attendance := Array.freeze<AttendanceRecord>(stableAttendanceV2);
-    } else if (stableAttendance.size() > 0) {
-      // Migrate V1 records: add expHour/actHour with default "-"
-      let buf = Buffer.Buffer<AttendanceRecord>(stableAttendance.size());
-      for (r in stableAttendance.vals()) {
-        buf.add({
-          id = r.id;
-          name = r.name;
-          mobile = r.mobile;
-          date = r.date;
-          logType = r.logType;
-          status = r.status;
-          entryTimestamp = r.entryTimestamp;
-          exitTimestamp = r.exitTimestamp;
-          locationLat = r.locationLat;
-          locationLng = r.locationLng;
-          locationType = r.locationType;
-          workLocation = r.workLocation;
-          geoLocation = r.geoLocation;
-          expHour = "-";
-          actHour = "-";
-        });
-      };
-      attendance := Buffer.toArray(buf);
-      // Clear V1 so we don't re-migrate next time
-      stableAttendance := [var];
+    // Prefer canonical vars; fall back to legacy vars for one-time migration.
+    if (empData.size() > 0) {
+      employees := empData;
+    } else {
+      employees := Array.freeze<Employee>(stableEmployees);
+      stableEmployees := [var];
     };
 
-    // Persist current attendance into V2 for next upgrade
-    stableAttendanceV2 := Array.thaw<AttendanceRecord>(attendance);
+    if (attData.size() > 0) {
+      attendance := attData;
+    } else if (stableAttendanceV2.size() > 0) {
+      attendance := Array.freeze<AttendanceRecord>(stableAttendanceV2);
+      stableAttendanceV2 := [var];
+    } else if (stableAttendance.size() > 0) {
+      let buf = Buffer.Buffer<AttendanceRecord>(stableAttendance.size());
+      for (r in stableAttendance.vals()) { buf.add(v1ToFull(r)) };
+      attendance := Buffer.toArray(buf);
+      stableAttendance := [var];
+    };
   };
 
   // ── Employee operations ──────────────────────────────────────────────────
 
-  public query func getAllEmployees() : async [Employee] {
-    employees;
-  };
+  public query func getAllEmployees() : async [Employee] { employees };
 
   public query func getEmployeeByMobile(mobile : Text) : async ?Employee {
     var result : ?Employee = null;
@@ -159,42 +166,28 @@ actor {
   };
 
   public shared func addEmployee(
-    name : Text,
-    mobile : Text,
-    shiftStart : Text,
-    shiftEnd : Text,
+    name : Text, mobile : Text, shiftStart : Text, shiftEnd : Text,
   ) : async Bool {
-    let newEmp : Employee = { name; mobile; shiftStart; shiftEnd };
     let buf = Buffer.fromArray<Employee>(employees);
-    buf.add(newEmp);
+    buf.add({ name; mobile; shiftStart; shiftEnd });
     employees := Buffer.toArray(buf);
-    stableEmployees := Array.thaw<Employee>(employees);
+    empData   := employees;
     true;
   };
 
   public shared func updateEmployee(
-    mobile : Text,
-    name : Text,
-    shiftStart : Text,
-    shiftEnd : Text,
+    mobile : Text, name : Text, shiftStart : Text, shiftEnd : Text,
   ) : async Bool {
-    employees := Array.map<Employee, Employee>(
-      employees,
-      func(e) {
-        if (e.mobile == mobile) { { name; mobile; shiftStart; shiftEnd } }
-        else { e };
-      },
-    );
-    stableEmployees := Array.thaw<Employee>(employees);
+    employees := Array.map<Employee, Employee>(employees, func(e) {
+      if (e.mobile == mobile) { { name; mobile; shiftStart; shiftEnd } } else { e };
+    });
+    empData := employees;
     true;
   };
 
   public shared func deleteEmployee(mobile : Text) : async Bool {
-    employees := Array.filter<Employee>(
-      employees,
-      func(e) { e.mobile != mobile },
-    );
-    stableEmployees := Array.thaw<Employee>(employees);
+    employees := Array.filter<Employee>(employees, func(e) { e.mobile != mobile });
+    empData   := employees;
     true;
   };
 
@@ -203,115 +196,70 @@ actor {
   public shared func addAttendance(input : AttendanceInput) : async Nat {
     let id = nextId;
     nextId += 1;
-    let newRecord : AttendanceRecord = {
+    let rec : AttendanceRecord = {
       id;
-      name = input.name;
-      mobile = input.mobile;
-      date = input.date;
-      logType = input.logType;
-      status = input.status;
+      name           = input.name;
+      mobile         = input.mobile;
+      date           = input.date;
+      logType        = input.logType;
+      status         = input.status;
       entryTimestamp = input.entryTimestamp;
-      exitTimestamp = input.exitTimestamp;
-      locationLat = input.locationLat;
-      locationLng = input.locationLng;
-      locationType = input.locationType;
-      workLocation = input.workLocation;
-      geoLocation = input.geoLocation;
-      expHour = input.expHour;
-      actHour = input.actHour;
+      exitTimestamp  = input.exitTimestamp;
+      locationLat    = input.locationLat;
+      locationLng    = input.locationLng;
+      locationType   = input.locationType;
+      workLocation   = input.workLocation;
+      geoLocation    = input.geoLocation;
+      expHour        = input.expHour;
+      actHour        = input.actHour;
     };
     let buf = Buffer.fromArray<AttendanceRecord>(attendance);
-    buf.add(newRecord);
+    buf.add(rec);
     attendance := Buffer.toArray(buf);
-    stableAttendanceV2 := Array.thaw<AttendanceRecord>(attendance);
+    attData    := attendance;
     id;
   };
 
   public shared func updateAttendance(
-    id : Nat,
-    exitTimestamp : Int,
-    status : Text,
+    id : Nat, exitTimestamp : Int, status : Text,
   ) : async Bool {
-    attendance := Array.map<AttendanceRecord, AttendanceRecord>(
-      attendance,
-      func(a) {
-        if (a.id == id) {
-          {
-            id = a.id;
-            name = a.name;
-            mobile = a.mobile;
-            date = a.date;
-            logType = a.logType;
-            status;
-            entryTimestamp = a.entryTimestamp;
-            exitTimestamp;
-            locationLat = a.locationLat;
-            locationLng = a.locationLng;
-            locationType = a.locationType;
-            workLocation = a.workLocation;
-            geoLocation = a.geoLocation;
-            expHour = a.expHour;
-            actHour = a.actHour;
-          };
-        } else { a };
-      },
-    );
-    stableAttendanceV2 := Array.thaw<AttendanceRecord>(attendance);
+    attendance := Array.map<AttendanceRecord, AttendanceRecord>(attendance, func(a) {
+      if (a.id == id) {
+        { id = a.id; name = a.name; mobile = a.mobile; date = a.date;
+          logType = a.logType; status; entryTimestamp = a.entryTimestamp;
+          exitTimestamp; locationLat = a.locationLat; locationLng = a.locationLng;
+          locationType = a.locationType; workLocation = a.workLocation;
+          geoLocation = a.geoLocation; expHour = a.expHour; actHour = a.actHour; };
+      } else { a };
+    });
+    attData := attendance;
     true;
   };
 
   public shared func updateAttendanceRecord(
-    id : Nat,
-    name : Text,
-    mobile : Text,
-    date : Text,
-    logType : Text,
-    status : Text,
-    entryTimestamp : Int,
-    exitTimestamp : Int,
-    workLocation : Text,
-    geoLocation : Text,
+    id : Nat, name : Text, mobile : Text, date : Text, logType : Text,
+    status : Text, entryTimestamp : Int, exitTimestamp : Int,
+    workLocation : Text, geoLocation : Text,
   ) : async Bool {
-    attendance := Array.map<AttendanceRecord, AttendanceRecord>(
-      attendance,
-      func(a) {
-        if (a.id == id) {
-          {
-            id = a.id;
-            name;
-            mobile;
-            date;
-            logType;
-            status;
-            entryTimestamp;
-            exitTimestamp;
-            locationLat = a.locationLat;
-            locationLng = a.locationLng;
-            locationType = a.locationType;
-            workLocation;
-            geoLocation;
-            expHour = a.expHour;
-            actHour = a.actHour;
-          };
-        } else { a };
-      },
-    );
-    stableAttendanceV2 := Array.thaw<AttendanceRecord>(attendance);
+    attendance := Array.map<AttendanceRecord, AttendanceRecord>(attendance, func(a) {
+      if (a.id == id) {
+        { id = a.id; name; mobile; date; logType; status; entryTimestamp;
+          exitTimestamp; locationLat = a.locationLat; locationLng = a.locationLng;
+          locationType = a.locationType; workLocation; geoLocation;
+          expHour = a.expHour; actHour = a.actHour; };
+      } else { a };
+    });
+    attData := attendance;
     true;
   };
 
   public shared func deleteAttendance(id : Nat) : async Bool {
-    attendance := Array.filter<AttendanceRecord>(
-      attendance,
-      func(a) { a.id != id },
-    );
-    stableAttendanceV2 := Array.thaw<AttendanceRecord>(attendance);
+    attendance := Array.filter<AttendanceRecord>(attendance, func(a) { a.id != id });
+    attData    := attendance;
     true;
   };
 
-  public query func getAllAttendance() : async [AttendanceRecord] {
-    attendance;
-  };
+  public query func getAllAttendance() : async [AttendanceRecord] { attendance };
 
   public query func getAttendanceByMobile(mobile : Text) : async [AttendanceRecord] {
     Array.filter<AttendanceRecord>(attendance, func(a) { a.mobile == mobile });
@@ -323,33 +271,25 @@ actor {
 
   // ── Config operations ────────────────────────────────────────────────────
 
-  public query func getOfficeLocation() : async OfficeLocation {
-    officeLocation;
-  };
+  public query func getOfficeLocation() : async OfficeLocation { officeLocation };
 
   public shared func setOfficeLocation(lat : Float, lng : Float) : async () {
     officeLocation := { lat; lng };
   };
 
-  public query func getGeofenceRadius() : async Nat {
-    geofenceRadius;
-  };
+  public query func getGeofenceRadius() : async Nat { geofenceRadius };
 
   public shared func setGeofenceRadius(radius : Nat) : async () {
     geofenceRadius := radius;
   };
 
-  public query func getAppsScriptUrl() : async Text {
-    appsScriptUrl;
-  };
+  public query func getAppsScriptUrl() : async Text { appsScriptUrl };
 
   public shared func setAppsScriptUrl(url : Text) : async () {
     appsScriptUrl := url;
   };
 
-  public query func getAdminPin() : async Text {
-    adminPin;
-  };
+  public query func getAdminPin() : async Text { adminPin };
 
   public shared func setAdminPin(pin : Text) : async () {
     adminPin := pin;

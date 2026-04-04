@@ -104,6 +104,10 @@ export default function MarkAttendancePage({ session }: Props) {
   const { data: myAttendance } = useMyAttendance(session.mobile);
   const addAttendance = useAddAttendance();
 
+  // Resolve effective shift times, falling back to defaults when fields are empty
+  const effectiveShiftStart = employee?.shiftStart || "10:30";
+  const effectiveShiftEnd = employee?.shiftEnd || "20:00";
+
   const [gps, setGps] = useState<GpsState | null>(null);
   const [gpsError, setGpsError] = useState("");
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -155,25 +159,33 @@ export default function MarkAttendancePage({ session }: Props) {
       : null;
 
   function getEntryStatus(): string {
-    const shiftStart = employee?.shiftStart;
-    if (!shiftStart) return "Present";
-    const [sh, sm] = shiftStart.split(":").map(Number);
+    const [sh, sm] = effectiveShiftStart.split(":").map(Number);
+    const [eh, em] = effectiveShiftEnd.split(":").map(Number);
     const mins = now.getHours() * 60 + now.getMinutes();
     const shiftStartMins = sh * 60 + sm;
-    if (mins < shiftStartMins) return "Early Entry";
-    if (mins <= shiftStartMins + 15) return "On Time";
-    return "Half Day";
+    const shiftDuration = eh * 60 + em - shiftStartMins;
+    const threshold33 = shiftStartMins + Math.round(shiftDuration * 0.33);
+    if (mins <= shiftStartMins) return "Present - OT";
+    if (mins > threshold33) return "Present - HD";
+    return "Present - LA";
   }
 
   function getExitStatus(): string {
-    const shiftEnd = employee?.shiftEnd;
-    if (!shiftEnd) return "Present";
-    const [eh, em] = shiftEnd.split(":").map(Number);
+    const [sh, sm] = effectiveShiftStart.split(":").map(Number);
+    const [eh, em] = effectiveShiftEnd.split(":").map(Number);
     const mins = now.getHours() * 60 + now.getMinutes();
+    const shiftStartMins = sh * 60 + sm;
     const shiftEndMins = eh * 60 + em;
-    if (mins < shiftEndMins) return "Early Exit";
-    if (mins <= shiftEndMins + 15) return "On Time Exit";
-    return "Late Exit";
+    const shiftDuration = shiftEndMins - shiftStartMins;
+    const threshold66 = shiftStartMins + Math.round(shiftDuration * 0.66);
+    // Check entry status -- if entry was HD, preserve HD
+    const entryRecord = todayRecords.find(
+      (r) => r.logType === "Entry" || r.logType === "entry",
+    );
+    if (entryRecord?.status === "Present - HD") return "Present - HD";
+    if (mins < threshold66) return "Present - HD";
+    if (mins < shiftEndMins) return "Present - ED";
+    return "Present - OT";
   }
 
   const today = todayDateString();
@@ -257,10 +269,7 @@ export default function MarkAttendancePage({ session }: Props) {
           : getEntryStatus();
       const lt = isWeekOff ? "entry" : logType === "Exit" ? "exit" : "entry";
       const workLocation = isWeekOff ? "Week Off" : locationType;
-      const shiftTiming =
-        employee?.shiftStart && employee?.shiftEnd
-          ? `${formatShiftTime(employee.shiftStart)} - ${formatShiftTime(employee.shiftEnd)}`
-          : "";
+      const shiftTiming = `${formatShiftTime(effectiveShiftStart)} - ${formatShiftTime(effectiveShiftEnd)}`;
       const entryTimestamp = lt === "entry" ? ts : 0n;
       const exitTimestamp = lt === "exit" ? ts : 0n;
 
@@ -268,7 +277,7 @@ export default function MarkAttendancePage({ session }: Props) {
       let expHour = "-";
       let actHour = "-";
       if (lt === "exit") {
-        expHour = calcExpHour(employee?.shiftStart, employee?.shiftEnd);
+        expHour = calcExpHour(effectiveShiftStart, effectiveShiftEnd);
         const entryRecord = todayRecords.find(
           (r) => r.logType === "Entry" || r.logType === "entry",
         );
@@ -396,9 +405,8 @@ export default function MarkAttendancePage({ session }: Props) {
                 Shift
               </p>
               <p className="text-sm font-semibold text-foreground mt-0.5">
-                {employee?.shiftStart && employee?.shiftEnd
-                  ? `${formatShiftTime(employee.shiftStart)} – ${formatShiftTime(employee.shiftEnd)}`
-                  : "--:-- – --:--"}
+                {formatShiftTime(effectiveShiftStart)} &ndash;{" "}
+                {formatShiftTime(effectiveShiftEnd)}
               </p>
             </div>
           </div>
@@ -507,15 +515,13 @@ export default function MarkAttendancePage({ session }: Props) {
         </div>
 
         {/* Shift info strip */}
-        {employee?.shiftStart && employee?.shiftEnd && (
-          <div className="flex items-center gap-2 px-3 py-2.5 bg-primary/8 border border-primary/20 rounded-xl text-sm text-primary">
-            <Clock className="w-4 h-4 shrink-0" />
-            <span>
-              Shift: <strong>{formatShiftTime(employee.shiftStart)}</strong>{" "}
-              &ndash; <strong>{formatShiftTime(employee.shiftEnd)}</strong>
-            </span>
-          </div>
-        )}
+        <div className="flex items-center gap-2 px-3 py-2.5 bg-primary/8 border border-primary/20 rounded-xl text-sm text-primary">
+          <Clock className="w-4 h-4 shrink-0" />
+          <span>
+            Shift: <strong>{formatShiftTime(effectiveShiftStart)}</strong>{" "}
+            &ndash; <strong>{formatShiftTime(effectiveShiftEnd)}</strong>
+          </span>
+        </div>
 
         {/* Log Type Toggle */}
         <div className="space-y-1.5">

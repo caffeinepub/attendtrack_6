@@ -29,15 +29,20 @@ type AttendanceRecordExt = AttendanceRecord & {
 };
 
 const STATUS_COLORS: Record<string, string> = {
-  "On Time": "bg-success/15 text-success",
-  "Early Entry": "bg-primary/15 text-primary",
-  "Half Day": "bg-warning/20 text-warning-foreground",
-  "Early Exit": "bg-warning/20 text-warning-foreground",
-  "On Time Exit": "bg-success/15 text-success",
-  "Late Exit": "bg-primary/15 text-primary",
+  "Present - OT": "bg-success/15 text-success",
+  "Present - LA": "bg-warning/20 text-warning-foreground",
+  "Present - ED": "bg-primary/15 text-primary",
+  "Present - HD": "bg-orange-100 text-orange-700",
   "Week Off": "bg-muted text-muted-foreground",
   Present: "bg-success/15 text-success",
   Absent: "bg-destructive/15 text-destructive",
+  // legacy
+  "On Time": "bg-success/15 text-success",
+  "Early Entry": "bg-primary/15 text-primary",
+  "Half Day": "bg-orange-100 text-orange-700",
+  "Early Exit": "bg-warning/20 text-warning-foreground",
+  "On Time Exit": "bg-success/15 text-success",
+  "Late Exit": "bg-primary/15 text-primary",
 };
 
 function StatusPill({ status }: { status: string }) {
@@ -66,10 +71,21 @@ export default function DashboardPage() {
     (r) => r.logType === "Entry" || r.logType === "entry",
   ).length;
   const presentCount = records.filter((r) =>
-    ["On Time", "Early Entry", "Half Day", "Present"].includes(r.status),
+    [
+      "Present - OT",
+      "Present - LA",
+      "Present - ED",
+      "Present - HD",
+      "Present",
+      "On Time",
+      "Early Entry",
+      "Half Day",
+    ].includes(r.status),
   ).length;
   const weekOffCount = records.filter((r) => r.status === "Week Off").length;
-  const lateCount = records.filter((r) => r.status === "Half Day").length;
+  const lateCount = records.filter((r) =>
+    ["Present - HD", "Present - LA", "Half Day"].includes(r.status),
+  ).length;
 
   const kpis = [
     {

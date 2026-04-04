@@ -58,26 +58,36 @@ type AttendanceRecordExt = AttendanceRecord & {
 };
 
 const STATUS_COLORS: Record<string, string> = {
-  "On Time": "bg-success/15 text-success",
-  "Early Entry": "bg-primary/15 text-primary",
-  "Half Day": "bg-warning/20 text-warning-foreground",
-  "Early Exit": "bg-warning/20 text-warning-foreground",
-  "On Time Exit": "bg-success/15 text-success",
-  "Late Exit": "bg-primary/15 text-primary",
+  "Present - OT": "bg-success/15 text-success",
+  "Present - LA": "bg-warning/20 text-warning-foreground",
+  "Present - ED": "bg-primary/15 text-primary",
+  "Present - HD": "bg-orange-100 text-orange-700",
   "Week Off": "bg-muted text-muted-foreground",
   Present: "bg-success/15 text-success",
   Absent: "bg-destructive/15 text-destructive",
+  // legacy
+  "On Time": "bg-success/15 text-success",
+  "Early Entry": "bg-primary/15 text-primary",
+  "Half Day": "bg-orange-100 text-orange-700",
+  "Early Exit": "bg-warning/20 text-warning-foreground",
+  "On Time Exit": "bg-success/15 text-success",
+  "Late Exit": "bg-primary/15 text-primary",
 };
 
 const STATUS_OPTIONS = [
+  "Present - OT",
+  "Present - LA",
+  "Present - ED",
+  "Present - HD",
+  "Week Off",
+  "Absent",
+  // legacy
   "On Time",
   "Early Entry",
   "Half Day",
   "Early Exit",
   "On Time Exit",
   "Late Exit",
-  "Week Off",
-  "Absent",
 ];
 
 const LOG_TYPE_OPTIONS = ["entry", "exit"];
